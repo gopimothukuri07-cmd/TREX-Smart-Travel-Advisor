@@ -1,0 +1,15 @@
+{
+  "projects": {
+    "default": "travel-route-economy-expert"
+  },
+  "targets": {
+    "travel-route-economy-expert": {
+      "hosting": {
+        "trex-leon7": [
+          "trex-leon7"
+        ]
+      }
+    }
+  },
+  "etags": {}
+}
