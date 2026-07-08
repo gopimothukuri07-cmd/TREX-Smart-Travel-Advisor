@@ -76,75 +76,74 @@ export async function searchLocations(query) {
   }
 }
 
-// Fetch routing geometry and distance using OSRM API
+// Fetch routing geometry and distance using OSRM API, with Haversine fallback
 export async function getRoute(source, destination) {
   const { lat: sLat, lng: sLng } = source;
   const { lat: dLat, lng: dLng } = destination;
-  
-  try {
-    const url = `https://router.project-osrm.org/route/v1/driving/${sLng},${sLat};${dLng},${dLat}?overview=full&geometries=geojson`;
-    const response = await fetch(url);
-    if (!response.ok) throw new Error("OSRM routing request failed");
-    
-    const data = await response.json();
-    
-    if (data.code !== "Ok" || !data.routes || data.routes.length === 0) {
-      throw new Error("No route found in OSRM");
-    }
-    
-    const route = data.routes[0];
-    const distanceKm = route.distance / 1000;
-    const durationSeconds = route.duration;
-    
-    // Convert duration to readable text e.g., "4h 45m"
-    const hours = Math.floor(durationSeconds / 3600);
-    const minutes = Math.round((durationSeconds % 3600) / 60);
-    const durationText = hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`;
-    
-    // OSRM returns coordinates as [lng, lat], Leaflet needs [lat, lng]
-    const path = route.geometry.coordinates.map(coord => [coord[1], coord[0]]);
-    
-    return {
-      distance: Math.round(distanceKm),
-      durationText,
-      path
-    };
-  } catch (error) {
-    console.warn("OSRM routing failed, calculating straight-line path fallback:", error);
-    
-    // Fallback: Haversine distance + straight-line polyline
+
+  // Helper: compute haversine fallback result
+  const haversineFallback = () => {
     const distance = Math.round(calculateHaversineDistance(sLat, sLng, dLat, dLng));
-    // Assume average car driving speed of 65km/h for text duration
-    const durationHours = distance / 65;
+    // Apply road-distance correction factor (~1.3x straight line for India)
+    const roadDistance = Math.round(distance * 1.3);
+    const durationHours = roadDistance / 65;
     const hours = Math.floor(durationHours);
     const minutes = Math.round((durationHours - hours) * 60);
     const durationText = hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`;
-    
-    // Generate curved line coordinates between source and dest for display
+
+    // Generate a curved arc between source and dest
     const path = [];
     const steps = 30;
     for (let i = 0; i <= steps; i++) {
       const t = i / steps;
-      // Linear interpolation
       const lat = sLat + (dLat - sLat) * t;
       const lng = sLng + (dLng - sLng) * t;
-      // Add slight wave/curve offset to make it look like a road instead of a straight line
-      const offset = Math.sin(t * Math.PI) * 0.15; // arc height
-      // Perpendicular vector for offset
+      const offset = Math.sin(t * Math.PI) * 0.15;
       const dy = dLat - sLat;
       const dx = dLng - sLng;
-      const len = Math.sqrt(dx*dx + dy*dy);
+      const len = Math.sqrt(dx * dx + dy * dy) || 1;
       const px = -dy / len;
       const py = dx / len;
-      
       path.push([lat + px * offset, lng + py * offset]);
     }
-    
-    return {
-      distance,
-      durationText,
-      path
-    };
+    return { distance: roadDistance, durationText, path };
+  };
+
+  // Try OSRM first
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 8000); // 8s timeout
+
+    const url = `https://router.project-osrm.org/route/v1/driving/${sLng},${sLat};${dLng},${dLat}?overview=full&geometries=geojson`;
+    const response = await fetch(url, { signal: controller.signal });
+    clearTimeout(timeout);
+
+    if (!response.ok) throw new Error("OSRM request failed");
+
+    const data = await response.json();
+
+    if (data.code !== "Ok" || !data.routes || data.routes.length === 0) {
+      throw new Error("No OSRM route found");
+    }
+
+    const route = data.routes[0];
+    const distanceKm = route.distance / 1000;
+    const durationSeconds = route.duration;
+
+    const hours = Math.floor(durationSeconds / 3600);
+    const minutes = Math.round((durationSeconds % 3600) / 60);
+    const durationText = hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`;
+
+    // OSRM returns [lng, lat], Leaflet needs [lat, lng]
+    const path = route.geometry.coordinates.map(coord => [coord[1], coord[0]]);
+
+    return { distance: Math.round(distanceKm), durationText, path };
+
+  } catch (error) {
+    // OSRM failed for any reason (CORS, rate-limit, timeout, no route, network)
+    // Silently fall back to Haversine — never show an error to the user
+    console.warn("OSRM routing unavailable, using estimated route:", error.message);
+    return haversineFallback();
   }
 }
 

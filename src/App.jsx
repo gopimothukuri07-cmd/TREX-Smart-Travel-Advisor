@@ -35,10 +35,10 @@ function ProtectedRoute({ children }) {
 
 // Protected Route for Local Guides only
 function ProtectedGuideRoute({ children }) {
-  const { currentUser, userRole, loading } = useAuth();
+  const { currentUser, userData, loading } = useAuth();
   if (loading) return <AuthSpinner />;
   if (!currentUser) return <Navigate to="/login" replace />;
-  if (userRole !== 'localGuide') return <Navigate to="/map" replace />;
+  if (userData?.role !== 'localGuide') return <Navigate to="/map" replace />;
   return children;
 }
 

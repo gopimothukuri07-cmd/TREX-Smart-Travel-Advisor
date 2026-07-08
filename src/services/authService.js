@@ -1,8 +1,8 @@
 // ============================================================
-// TREX – Authentication Service
+// Smart Travel Advisor – Authentication Service
 // ============================================================
-// Handles: Register, Login, Logout, Forgot Password
-// All auth operations use Firebase Authentication + Firestore
+// Simple Firebase Auth: Register → instantly logged in.
+// No email verification required. Data saved to Firebase.
 // ============================================================
 
 import {
@@ -10,26 +10,29 @@ import {
   signInWithEmailAndPassword,
   signOut,
   sendPasswordResetEmail,
-  updateProfile
+  updateProfile,
+  GoogleAuthProvider,
+  signInWithPopup,
+  setPersistence,
+  browserLocalPersistence,
+  browserSessionPersistence
 } from 'firebase/auth';
 import { doc, setDoc, getDoc, serverTimestamp } from 'firebase/firestore';
 import { auth, db } from '../firebase/firebase';
 
 /**
- * Register a new user (Traveler or Local Guide)
- * 1. Creates Firebase Auth account
- * 2. Saves user profile to Firestore `users` collection
- * 3. If role is localGuide, also creates a `local_guides` document
+ * Register a new user with email + password.
+ * Creates Firebase Auth account + Firestore profile.
+ * User is immediately logged in — no verification needed.
  */
 export async function registerUser(email, password, name, role) {
-  // Step 1: Create Firebase Auth account
   const userCredential = await createUserWithEmailAndPassword(auth, email, password);
   const user = userCredential.user;
 
-  // Step 2: Set display name in Firebase Auth
+  // Set display name
   await updateProfile(user, { displayName: name });
 
-  // Step 3: Save user document in Firestore
+  // Save to Firestore users collection
   await setDoc(doc(db, 'users', user.uid), {
     uid: user.uid,
     name: name,
@@ -38,7 +41,7 @@ export async function registerUser(email, password, name, role) {
     createdAt: serverTimestamp()
   });
 
-  // Step 4: If local guide, create a guide profile document too
+  // If local guide, also create guide profile
   if (role === 'localGuide') {
     await setDoc(doc(db, 'local_guides', user.uid), {
       uid: user.uid,
@@ -58,20 +61,23 @@ export async function registerUser(email, password, name, role) {
     });
   }
 
-  return user;
+  // Return user data so the caller can navigate immediately
+  return { user, userData: { uid: user.uid, name, email, role } };
 }
 
 /**
- * Login an existing user
- * Returns the user object with role from Firestore
+ * Login an existing user.
+ * rememberMe = true → session persists after browser close.
  */
-export async function loginUser(email, password) {
+export async function loginUser(email, password, rememberMe = false) {
+  await setPersistence(auth, rememberMe ? browserLocalPersistence : browserSessionPersistence);
+
   const userCredential = await signInWithEmailAndPassword(auth, email, password);
   const user = userCredential.user;
 
-  // Read role from Firestore
+  // Fetch role from Firestore
   const userDoc = await getDoc(doc(db, 'users', user.uid));
-  const userData = userDoc.exists() ? userDoc.data() : null;
+  const userData = userDoc.exists() ? userDoc.data() : { uid: user.uid, role: 'traveler' };
 
   return { user, userData };
 }
@@ -96,4 +102,32 @@ export async function resetPassword(email) {
 export async function getUserData(uid) {
   const userDoc = await getDoc(doc(db, 'users', uid));
   return userDoc.exists() ? userDoc.data() : null;
+}
+
+/**
+ * Google Sign-In — auto-creates traveler profile if first time.
+ */
+export async function googleLogin() {
+  const provider = new GoogleAuthProvider();
+  const userCredential = await signInWithPopup(auth, provider);
+  const user = userCredential.user;
+
+  const userRef = doc(db, 'users', user.uid);
+  const userDoc = await getDoc(userRef);
+
+  let userData;
+  if (!userDoc.exists()) {
+    userData = {
+      uid: user.uid,
+      name: user.displayName || 'Traveler',
+      email: user.email || '',
+      role: 'traveler',
+      createdAt: serverTimestamp()
+    };
+    await setDoc(userRef, userData);
+  } else {
+    userData = userDoc.data();
+  }
+
+  return { user, userData };
 }

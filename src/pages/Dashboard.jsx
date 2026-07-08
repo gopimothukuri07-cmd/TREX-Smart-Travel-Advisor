@@ -39,7 +39,7 @@ import { useAuth } from '../context/AuthContext';
 import { getGuidesByCity } from '../services/guideService';
 import { saveRouteHistory } from '../services/firestoreService';
 import { getVehicleSvg } from '../components/VehicleSVGs';
-import { vehicleDatabase } from '../data/vehicles';
+import { vehicleDatabase, calculateTravelMetrics, CATEGORY_AVERAGE_SPEEDS } from '../data/vehicles';
 import { fetchWeatherForecast } from '../utils/WeatherAPI';
 import { getVehicleImage } from './VehicleSelectionPage';
 
@@ -63,14 +63,16 @@ export default function Dashboard() {
     distance, 
     routeTime, 
     selectedVehicle, 
-    metrics, 
+    metrics,
+    setMetrics,
     alternatives, 
     smartRecommendation,
     travelDate,
     setTravelDate,
     resetTravel,
     selectedSpeed,
-    setSelectedSpeed
+    setSelectedSpeed,
+    passengers
   } = useTravel();
 
   const [weatherData, setWeatherData] = useState(null);
@@ -112,32 +114,37 @@ export default function Dashboard() {
     }
   }, [redirectReady, selectedVehicle, navigate]);
 
-  // Load guides from Firestore and auto-save route history
+  // Safety net: if metrics are null but we have all data needed, recompute them.
+  // This handles edge cases where the TravelContext useEffect hasn't fired yet
+  // by the time the Dashboard mounts after the LoadingScreen animation.
   useEffect(() => {
-    async function loadGuidesAndSaveHistory() {
+    if (!metrics && selectedVehicle && distance > 0) {
+      const safeDistance = Math.max(1, Number(distance) || 1);
+      const defaultSpeed = CATEGORY_AVERAGE_SPEEDS[selectedVehicle.category] || 60;
+      const vTopSpeed = selectedVehicle.topSpeed || 120;
+      const safeSpeed = selectedSpeed > 0
+        ? selectedSpeed
+        : Math.max(1, Math.min(defaultSpeed, vTopSpeed));
+      const computedMetrics = calculateTravelMetrics(safeDistance, selectedVehicle, passengers, safeSpeed);
+      setMetrics(computedMetrics);
+    }
+  }, [metrics, selectedVehicle, distance, selectedSpeed, passengers, setMetrics]);
+
+  // Load guides from Firestore
+  useEffect(() => {
+    async function loadGuides() {
       if (!destination || !currentUser) return;
       try {
         // Query available guides for the destination city/state
         const city = destination.name.split(',')[0].trim();
         const guides = await getGuidesByCity(city);
         setLocalGuides(guides);
-
-        // Auto-save this route to traveler's history
-        await saveRouteHistory(currentUser.uid, {
-          source: source?.name || 'Unknown',
-          destination: destination?.name || 'Unknown',
-          vehicle: selectedVehicle?.name || 'Unknown',
-          distance: distance || 0,
-          cost: metrics?.cost || 0,
-          time: metrics?.timeHours || 0,
-          date: travelDate || new Date().toISOString().split('T')[0]
-        });
       } catch (err) {
-        console.error('Error fetching guides or saving route history:', err);
+        console.error('Error fetching guides:', err);
       }
     }
-    loadGuidesAndSaveHistory();
-  }, [destination, currentUser, distance, metrics?.cost, metrics?.timeHours, selectedVehicle?.name, source?.name, travelDate]);
+    loadGuides();
+  }, [destination, currentUser]);
 
   if (!selectedVehicle) return (
     <div className="min-h-screen w-full bg-[#050a12] flex items-center justify-center">

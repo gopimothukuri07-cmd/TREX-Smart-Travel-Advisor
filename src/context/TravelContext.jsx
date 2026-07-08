@@ -91,9 +91,18 @@ export function TravelProvider({ children }) {
     // Treat any distance below 1 as 1 to avoid NaN/Infinity math errors
     const safeDistance = Math.max(1, Number(distance) || 1);
     
-    if (selectedVehicle && safeDistance > 0 && selectedSpeed > 0) {
-      // Calculate selected vehicle metrics using selectedSpeed
-      const computedMetrics = calculateTravelMetrics(safeDistance, selectedVehicle, passengers, selectedSpeed);
+    if (selectedVehicle && safeDistance > 0) {
+      // Compute a safe speed: use selectedSpeed if valid, otherwise fall back to category average
+      // This eliminates the race condition where selectedSpeed is still 0
+      // when this effect runs right after selectedVehicle is first set.
+      const defaultSpeed = CATEGORY_AVERAGE_SPEEDS[selectedVehicle.category] || 60;
+      const vTopSpeed = selectedVehicle.topSpeed || 120;
+      const safeSpeed = selectedSpeed > 0
+        ? selectedSpeed
+        : Math.max(1, Math.min(defaultSpeed, vTopSpeed));
+
+      // Calculate selected vehicle metrics using the safe speed
+      const computedMetrics = calculateTravelMetrics(safeDistance, selectedVehicle, passengers, safeSpeed);
       setMetrics(computedMetrics);
 
       // Generate recommendation comparisons across multiple key options

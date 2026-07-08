@@ -24,9 +24,8 @@ const firebaseConfig = {
 // Initialize Firebase App
 const app = initializeApp(firebaseConfig);
 
-// Initialize Firebase Authentication with session persistence
+// Initialize Firebase Authentication
 const auth = getAuth(app);
-setPersistence(auth, browserLocalPersistence);
 
 // Initialize Firestore Database
 const db = getFirestore(app);

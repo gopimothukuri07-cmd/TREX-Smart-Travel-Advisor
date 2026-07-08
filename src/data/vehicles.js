@@ -691,8 +691,9 @@ export const vehicleDatabase = {
 };
 
 // Helper function to calculate transit details
-export function calculateTravelMetrics(distanceKm, vehicle, seatCount = 1) {
-  const speed = CATEGORY_AVERAGE_SPEEDS[vehicle.category] || 60;
+export function calculateTravelMetrics(distanceKm, vehicle, seatCount = 1, customSpeed = null) {
+  // Use customSpeed if provided and valid (greater than 0), otherwise fall back to category average speed
+  const speed = customSpeed && customSpeed > 0 ? customSpeed : (CATEGORY_AVERAGE_SPEEDS[vehicle.category] || 60);
   
   // 1. Calculate travel time
   let timeHours = distanceKm / speed;

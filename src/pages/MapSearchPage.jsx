@@ -13,13 +13,18 @@ import {
   HelpCircle,
   Calendar,
   Clock,
-  Trash2
+  Trash2,
+  History,
+  ChevronDown,
+  ChevronUp,
+  Users
 } from 'lucide-react';
 import MapComponent from '../components/MapComponent';
 import { useTravel } from '../context/TravelContext';
 import { useAuth } from '../context/AuthContext';
 import { saveRecentSearch, getRecentSearches, saveRecentLocation, getRecentLocations, clearHistory as clearFirestoreHistory } from '../services/firestoreService';
 import { searchLocations, getRoute, getCityFromCoordinates } from '../utils/geo';
+import { useLocalSearchHistory } from '../utils/useLocalSearchHistory';
 
 export default function MapSearchPage() {
   const navigate = useNavigate();
@@ -56,6 +61,10 @@ export default function MapSearchPage() {
   const [recentLocations, setRecentLocations] = useState([]);
   const [recentJourneys, setRecentJourneys] = useState([]);
   const { currentUser } = useAuth();
+
+  // Local Search History (localStorage-based)
+  const { history: localSearchHistory, addSearch, removeSearch, clearAllHistory } = useLocalSearchHistory();
+  const [showRecentSearches, setShowRecentSearches] = useState(true);
 
   useEffect(() => {
     async function loadFirestoreHistory() {
@@ -240,6 +249,15 @@ export default function MapSearchPage() {
       setRoutePath(routeData.path);
       setActiveInput(null);
       saveToHistory(source, destination);
+
+      // Save to local search history (localStorage)
+      addSearch({
+        source,
+        destination,
+        travelDate,
+        passengers,
+        category
+      });
     } catch (err) {
       console.error(err);
       setSearchError("Could not calculate road routes. Please try another pair of cities.");
@@ -541,6 +559,140 @@ export default function MapSearchPage() {
             </motion.button>
           </form>
         </motion.div>
+
+        {/* ======== RECENT SEARCHES SECTION (localStorage) ======== */}
+        {localSearchHistory.length > 0 && (
+          <motion.div
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.15 }}
+            className="glass rounded-2xl shadow-2xl border-gray-800 overflow-hidden"
+          >
+            {/* Section Header */}
+            <button
+              type="button"
+              onClick={() => setShowRecentSearches((v) => !v)}
+              className="w-full flex items-center justify-between px-5 py-3 hover:bg-white/[0.02] transition-colors"
+            >
+              <div className="flex items-center gap-2">
+                <History className="w-4 h-4 text-brand-orange" />
+                <span className="text-xs font-bold text-white uppercase tracking-wider">Recent Searches</span>
+                <span className="text-[10px] text-gray-500 font-medium">({localSearchHistory.length})</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    clearAllHistory();
+                  }}
+                  className="text-[10px] text-red-400 hover:text-red-300 flex items-center gap-1 transition-colors font-medium"
+                >
+                  <Trash2 className="w-3 h-3" /> Clear All
+                </button>
+                {showRecentSearches ? (
+                  <ChevronUp className="w-4 h-4 text-gray-500" />
+                ) : (
+                  <ChevronDown className="w-4 h-4 text-gray-500" />
+                )}
+              </div>
+            </button>
+
+            {/* Collapsible Card List */}
+            <AnimatePresence>
+              {showRecentSearches && (
+                <motion.div
+                  initial={{ height: 0, opacity: 0 }}
+                  animate={{ height: 'auto', opacity: 1 }}
+                  exit={{ height: 0, opacity: 0 }}
+                  transition={{ duration: 0.25 }}
+                  className="overflow-hidden"
+                >
+                  <div className="px-3 pb-3 flex flex-col gap-2 max-h-60 overflow-y-auto custom-scrollbar">
+                    {localSearchHistory.map((entry) => {
+                      const srcShort = entry.source?.name?.split(',')[0] || 'Unknown';
+                      const destShort = entry.destination?.name?.split(',')[0] || 'Unknown';
+                      const dateLabel = entry.travelDate
+                        ? new Date(entry.travelDate + 'T00:00:00').toLocaleDateString('en-IN', {
+                            day: 'numeric',
+                            month: 'short',
+                            year: 'numeric',
+                          })
+                        : '';
+
+                      return (
+                        <motion.div
+                          key={entry.id}
+                          layout
+                          initial={{ opacity: 0, scale: 0.95 }}
+                          animate={{ opacity: 1, scale: 1 }}
+                          exit={{ opacity: 0, scale: 0.95 }}
+                          whileHover={{ scale: 1.02 }}
+                          onClick={() => {
+                            // Auto-fill search fields with saved data
+                            if (entry.source) {
+                              setSource(entry.source);
+                              setSourceQuery(entry.source.name || '');
+                            }
+                            if (entry.destination) {
+                              setDestination(entry.destination);
+                              setDestQuery(entry.destination.name || '');
+                            }
+                            if (entry.travelDate) setTravelDate(entry.travelDate);
+                            if (entry.passengers) setPassengers(entry.passengers);
+                            setActiveInput(null);
+                          }}
+                          className="group relative bg-gray-900/70 hover:bg-gray-800/80 border border-gray-800/60 hover:border-brand-orange/30 rounded-xl p-3 cursor-pointer transition-all"
+                        >
+                          {/* Delete button */}
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              removeSearch(entry.id);
+                            }}
+                            className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity p-1 hover:bg-red-500/20 rounded-md"
+                            title="Remove this search"
+                          >
+                            <X className="w-3 h-3 text-red-400" />
+                          </button>
+
+                          {/* Route: Source → Destination */}
+                          <div className="flex items-center gap-1.5 mb-2">
+                            <MapPin className="w-3 h-3 text-brand-green flex-shrink-0" />
+                            <span className="text-xs font-semibold text-white truncate">{srcShort}</span>
+                            <ArrowRight className="w-3 h-3 text-gray-600 flex-shrink-0" />
+                            <MapPin className="w-3 h-3 text-brand-orange flex-shrink-0" />
+                            <span className="text-xs font-semibold text-white truncate">{destShort}</span>
+                          </div>
+
+                          {/* Meta info row */}
+                          <div className="flex items-center gap-3 flex-wrap">
+                            {dateLabel && (
+                              <span className="flex items-center gap-1 text-[10px] text-gray-400">
+                                <Calendar className="w-3 h-3" />
+                                {dateLabel}
+                              </span>
+                            )}
+                            <span className="flex items-center gap-1 text-[10px] text-gray-400">
+                              <Users className="w-3 h-3" />
+                              {entry.passengers || 1} {(entry.passengers || 1) > 1 ? 'Passengers' : 'Passenger'}
+                            </span>
+                            {entry.category && (
+                              <span className="text-[10px] text-brand-cyan bg-brand-cyan/10 px-1.5 py-0.5 rounded font-medium">
+                                {entry.category}
+                              </span>
+                            )}
+                          </div>
+                        </motion.div>
+                      );
+                    })}
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </motion.div>
+        )}
       </div>
 
       {/* Floating Bottom Route Summary Card */}

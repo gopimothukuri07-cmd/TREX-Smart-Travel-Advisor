@@ -89,7 +89,7 @@ export default function Splash() {
           transition={{ delay: 0.4, duration: 0.6 }}
           className="text-3xl md:text-4xl font-extrabold tracking-tight mb-3 text-white bg-clip-text text-transparent bg-gradient-to-r from-white via-gray-100 to-gray-400"
         >
-          Smart Travel Cost & <span className="text-brand-cyan bg-clip-text text-transparent bg-gradient-to-r from-brand-cyan to-brand-accent">Route Advisor</span>
+          TREX – Smart <span className="text-brand-cyan bg-clip-text text-transparent bg-gradient-to-r from-brand-cyan to-brand-accent">Travel Advisor</span>
         </motion.h1>
 
         <motion.p 

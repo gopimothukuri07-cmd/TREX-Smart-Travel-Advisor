@@ -17,6 +17,8 @@ import {
   Info
 } from 'lucide-react';
 import { useTravel } from '../context/TravelContext';
+import { useAuth } from '../context/AuthContext';
+import { saveRouteHistory } from '../services/firestoreService';
 import { vehicleDatabase, FUEL_PRICES, CATEGORY_AVERAGE_SPEEDS, calculateTravelMetrics } from '../data/vehicles';
 import { getAvailableCategories, checkBusAvailability } from '../utils/availability';
 import Carousel from '../components/Carousel';
@@ -81,8 +83,12 @@ export default function VehicleSelectionPage() {
     brand, setBrand,
     selectedVehicle, setSelectedVehicle,
     metrics, setMetrics,
-    selectedSpeed, setSelectedSpeed
+    selectedSpeed, setSelectedSpeed,
+    passengers,
+    travelDate
   } = useTravel();
+
+  const { currentUser } = useAuth();
 
   // Wizard state: 1: Category, 2: Brand, 3: Model, 4: Profile Details
   const [step, setStep] = useState(1);
@@ -168,19 +174,52 @@ export default function VehicleSelectionPage() {
     }
   };
 
-  const handleConfirmAnalyze = () => {
-    if (!selectedVehicle) return;
+  const handleConfirmAnalyze = async () => {
+    if (!selectedVehicle) {
+      alert("Please select a vehicle before proceeding.");
+      return;
+    }
+
+    if (!distance || distance <= 0) {
+      alert("Distance is missing. Please go back to the map and select a valid route.");
+      return;
+    }
+
+    if (!source?.name || !destination?.name) {
+      alert("Source or destination is missing. Please select a valid route on the map.");
+      return;
+    }
 
     // Synchronously compute metrics to ensure they are available before navigation.
-    // This eliminates the race condition where selectedSpeed might still be 0
-    // due to async useEffect ordering between selectedVehicle and selectedSpeed.
     const safeDistance = Math.max(1, Number(distance) || 1);
     const defaultSpeed = CATEGORY_AVERAGE_SPEEDS[selectedVehicle.category] || 60;
     const vTopSpeed = selectedVehicle.topSpeed || 120;
     const safeSpeed = selectedSpeed > 0 ? selectedSpeed : Math.max(1, Math.min(defaultSpeed, vTopSpeed));
 
-    const computedMetrics = calculateTravelMetrics(safeDistance, selectedVehicle, 1, safeSpeed);
+    const computedMetrics = calculateTravelMetrics(safeDistance, selectedVehicle, passengers, safeSpeed);
     setMetrics(computedMetrics);
+
+    // Save to Firestore ONLY when button is explicitly clicked
+    // Use a timeout race so a slow/hanging Firestore call never blocks navigation
+    if (currentUser) {
+      const saveTimeout = new Promise((_, reject) =>
+        setTimeout(() => reject(new Error('Save timeout')), 3000)
+      );
+      Promise.race([
+        saveRouteHistory(currentUser.uid, {
+          source: source.name,
+          destination: destination.name,
+          vehicle: selectedVehicle.name,
+          distance: safeDistance,
+          cost: computedMetrics.cost || 0,
+          time: computedMetrics.timeHours || 0,
+          date: travelDate || new Date().toISOString().split('T')[0]
+        }),
+        saveTimeout
+      ]).catch(err => {
+        console.error('Failed to save route history:', err);
+      });
+    }
 
     navigate('/loading');
   };
@@ -607,22 +646,7 @@ export default function VehicleSelectionPage() {
                 })()}
               </div>
 
-              {/* NEW: Analyze button moved directly below Trip Estimation section */}
-              <div className="mt-6 flex justify-center w-full relative z-50">
-                <motion.button
-                  whileHover={{ 
-                    scale: 1.03, 
-                    y: -3, 
-                    boxShadow: "0 0 20px var(--theme-glow-orange, rgba(249, 115, 22, 0.4))" 
-                  }}
-                  whileTap={{ scale: 0.95 }}
-                  transition={{ type: "spring", stiffness: 400, damping: 15 }}
-                  onClick={handleConfirmAnalyze}
-                  className="w-full py-4 bg-brand-orange hover:bg-brand-orange/90 text-white font-extrabold rounded-2xl flex items-center justify-center gap-2 transition-all shadow-lg shadow-brand-orange/25 uppercase text-sm tracking-widest cursor-pointer relative z-50"
-                >
-                  Analyze Trip Plan <Zap className="w-4 h-4 text-brand-yellow animate-bounce" />
-                </motion.button>
-              </div>
+
 
             </motion.div>
           )}
@@ -630,7 +654,7 @@ export default function VehicleSelectionPage() {
       </div>
 
       {/* Action Footer Bar */}
-      <div className="relative z-10 w-full max-w-4xl mx-auto border-t border-gray-800 pt-5 pb-6 md:pb-2 mt-auto flex items-center justify-between px-2">
+      <div className="relative z-10 w-full max-w-4xl mx-auto border-t border-gray-800 pt-5 pb-6 md:pb-2 mt-auto flex items-center justify-between px-2 gap-3">
         <motion.button
           whileHover={{ 
             scale: 1.05, 
@@ -640,7 +664,7 @@ export default function VehicleSelectionPage() {
           whileTap={{ scale: 0.95 }}
           transition={{ type: "spring", stiffness: 400, damping: 15 }}
           onClick={prevStep}
-          className="px-5 py-2.5 bg-transparent hover:bg-gray-800 text-gray-300 border border-gray-800 rounded-xl flex items-center gap-2 transition-all font-medium cursor-pointer"
+          className="px-5 py-2.5 bg-transparent hover:bg-gray-800 text-gray-300 border border-gray-800 rounded-xl flex items-center gap-2 transition-all font-medium cursor-pointer shrink-0"
         >
           <ArrowLeft className="w-4 h-4" /> Back
         </motion.button>
@@ -661,7 +685,19 @@ export default function VehicleSelectionPage() {
             Confirm & Next <ArrowRight className="w-4 h-4" />
           </motion.button>
         ) : (
-          <div className="w-10 h-10" /> /* Placeholder to keep layout balance */
+          <motion.button
+            whileHover={{ 
+              scale: 1.03, 
+              y: -2, 
+              boxShadow: "0 0 20px rgba(249, 115, 22, 0.5)" 
+            }}
+            whileTap={{ scale: 0.97 }}
+            transition={{ type: "spring", stiffness: 400, damping: 15 }}
+            onClick={handleConfirmAnalyze}
+            className="flex-1 py-3 bg-brand-orange hover:bg-brand-orange/90 text-white font-extrabold rounded-xl flex items-center justify-center gap-2 transition-all shadow-lg shadow-brand-orange/25 uppercase text-sm tracking-widest cursor-pointer"
+          >
+            Analyze Trip Plan <Zap className="w-4 h-4 text-brand-yellow animate-bounce" />
+          </motion.button>
         )}
       </div>
     </div>
